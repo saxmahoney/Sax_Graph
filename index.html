@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Saxophone Fingering Graph - Subgraph Selection</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.26.0/cytoscape.min.js"></script>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; margin: 20px; }
+        #cy { width: 100%; height: 700px; border: 2px solid #333; border-radius: 8px; background: #1a1a1a;}
+        .controls { 
+            background: #fff; padding: 20px; border-radius: 8px; 
+            margin-bottom: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            display: flex; gap: 15px; align-items: center; flex-wrap: wrap;
+        }
+        input, select { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        button { 
+            padding: 8px 20px; background: #007bff; color: white; 
+            border: none; border-radius: 4px; cursor: pointer; font-weight: bold;
+        }
+        button:hover { background: #0056b3; }
+        label { font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h2>Saxophone Fingering Graph</h2>
+    
+    <div class="controls">
+        <label for="exponent">Matrix Power (n):</label>
+        <input type="number" id="exponent" value="1" min="1" max="10" />
+
+        <label for="subgraph">Select Subgraph:</label>
+        <select id="subgraph">
+            <option value="all">Full Range (All Notes)</option>
+            <option value="c-major">C Major Scale</option>
+            <option value="cs-major">C# Major Scale</option>
+            <option value="d-major">D Major Scale</option>
+            <option value="eb-major">Eb Major Scale</option>
+            <option value="e-major">E Major Scale</option>
+            <option value="f-major">F Major Scale</option>
+            <option value="fs-major">F# Major Scale</option>
+            <option value="g-major">G Major Scale</option>
+            <option value="ab-major">Ab Major Scale</option>
+            <option value="a-major">A Major Scale</option>
+            <option value="bb-major">Bb Major Scale</option>
+            <option value="b-major">B Major Scale</option>
+        </select>
+
+        <button onclick="updateGraph()">Update Display</button>
+        <span id="status" style="font-size: 0.9em; color: #666;">Showing direct fingerings ($A^1$)</span>
+		<div id="metrics" style="margin-left: 20px; font-family: monospace; background: #eee; padding: 10px; border-radius: 4px; border: 1px solid #ccc; font-size: 30px">
+			Avg Degree: <span id="avg-deg">-</span> | 
+        	Avg Shortest Path: <span id="avg-path">-</span> | 
+        	Global Efficiency: <span id="efficiency">-</span>
+		</div>
+    </div>
+
+    <div id="cy"></div>
+
+    <script>
+        // --- 1. DATA SETUP ---
+        // Full rawData array from your provided sax_graph.html
+        const rawData = [1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1];
+        const labels = ['A#1', 'B1', 'C1', 'C#1', 'D1', 'D#1', 'E1', 'F1', 'F#1', 'G1', 'G#1', 'A1', 'A#2', 'B2', 'C2', 'C#2', 'D2', 'D#2', 'E2', 'F2', 'F#2', 'G2', 'G#2', 'A2', 'A#3', 'B3', 'C3', 'C#3', 'D3', 'D#3', 'E3', 'F3', 'F#3'];
+        const N = labels.length;
+
+        // Subgraph Definitions (Indices are 0-indexed)
+        const subgraphs = {
+            'all': Array.from({length: N}, (_, i) => i),
+			'c-major': [0,2,4,5,7,9,11,12,14,16,17,19,21,23,24,26,28,29,31],
+			'cs-major': [1,3,5,6,8,10,12,13,15,17,18,20,22,24,25,27,29,30,32,0],
+			'd-major': [2,4,6,7,9,11,13,14,16,18,19,21,23,25,26,28,30,31,1],
+			'eb-major': [3,5,7,8,10,12,14,15,17,19,20,22,24,26,27,29,31,32,0,2],
+			'e-major': [4,6,8,9,11,13,15,16,18,20,21,23,25,27,28,30,32,1,3],
+			'f-major': [5,7,9,10,12,14,16,17,19,21,22,24,26,28,29,31,0,2,4],
+			'fs-major': [6,8,10,11,13,15,17,18,20,22,23,25,27,29,30,32,1,3,5],
+			'g-major': [7,9,11,12,14,16,18,19,21,23,24,26,28,30,31,0,2,4,6],
+			'ab-major': [8,10,12,13,15,17,19,20,22,24,25,27,29,31,32,0,1,3,5,7],
+			'a-major': [9,11,13,14,16,18,20,21,23,25,26,28,30,32,1,2,4,6,8],
+			'bb-major': [10,12,14,15,17,19,21,22,24,26,27,29,31,0,2,3,5,7,9],
+			'b-major': [11,13,15,16,18,20,22,23,25,27,28,30,32,1,3,4,6,8,10]
+        };
+
+        // --- 2. MATRIX MATH ---
+        function multiply(A, B) {
+            let C = Array.from({ length: N }, () => new Array(N).fill(0));
+            for (let i = 0; i < N; i++) {
+                for (let j = 0; j < N; j++) {
+                    for (let k = 0; k < N; k++) {
+                        C[i][j] += A[i][k] * B[k][j];
+                    }
+                }
+            }
+            return C;
+        }
+
+        function matrixPower(adj, p) {
+            let res = adj;
+            for (let i = 1; i < p; i++) {
+                res = multiply(res, adj);
+            }
+            return res;
+        }
+
+        // --- 3. GRAPH UPDATE LOGIC ---
+        let cy; 
+
+        function updateGraph() {
+            const p = parseInt(document.getElementById('exponent').value);
+            const selectedType = document.getElementById('subgraph').value;
+            const activeIndices = subgraphs[selectedType];
+            
+            document.getElementById('status').innerText = `Calculating...`;
+
+            // 1. Full Matrix Setup
+            let A = [];
+            for (let i = 0; i < N; i++) {
+                A.push(rawData.slice(i * N, (i + 1) * N));
+            }
+            const resultMatrix = p === 1 ? A : matrixPower(A, p);
+
+            // 2. Generate Elements (Filtered by Subgraph)
+            const elements = [];
+            
+            // Only add nodes that are in the active index list
+            activeIndices.forEach(idx => {
+                elements.push({ data: { id: labels[idx], label: labels[idx] } });
+            });
+
+            // Only add edges between nodes that are both in the subgraph
+            for (let i = 0; i < activeIndices.length; i++) {
+                for (let j = i + 1; j < activeIndices.length; j++) {
+                    const row = activeIndices[i];
+                    const col = activeIndices[j];
+                    
+                    let weight = resultMatrix[row][col];
+                    if (weight > 0) {
+                        elements.push({
+                            data: { 
+                                id: `e${row}_${col}`, 
+                                source: labels[row], 
+                                target: labels[col], 
+                                weight: weight 
+                            }
+                        });
+                    }
+                }
+            }
+
+			// BEGIN: Code to calculate efficiency/average degree
+			const n = activeIndices.length;
+
+    		// 1. Create a local adjacency matrix for the SUBGRAPH
+    		let subgraphAdj = Array.from({ length: n }, () => new Array(n).fill(0));
+    		let totalEdges = 0;
+
+    		for (let i = 0; i < n; i++) {
+    		    for (let j = 0; j < n; j++) {
+    		        if (i === j) continue;
+    		        let val = resultMatrix[activeIndices[i]][activeIndices[j]];
+    		        if (val > 0) {
+    		            subgraphAdj[i][j] = 1; // Unweighted adjacency for distance metrics
+    		            totalEdges++;
+    		        }
+    		    }
+    		}
+
+    		// 2. Average Degree Calculation
+    		const avgDegree = (totalEdges / n).toFixed(2);
+
+    		// 3. Floyd-Warshall for All-Pairs Shortest Paths (APSP)
+    		let dist = Array.from({ length: n }, (_, i) => 
+    		    Array.from({ length: n }, (_, j) => (i === j ? 0 : (subgraphAdj[i][j] ? 1 : Infinity)))
+    		);
+
+    		for (let k = 0; k < n; k++) {
+    		    for (let i = 0; i < n; i++) {
+    		        for (let j = 0; j < n; j++) {
+    		            if (dist[i][k] + dist[k][j] < dist[i][j]) {
+    		                dist[i][j] = dist[i][k] + dist[k][j];
+    		            }
+    		        }
+    		    }
+    		}
+
+    		// 4. Calculate Average Path Length and Global Efficiency
+    		let pathSum = 0;
+    		let efficiencySum = 0;
+    		let reachablePairs = 0;
+
+    		for (let i = 0; i < n; i++) {
+    		    for (let j = 0; j < n; j++) {
+    		        if (i === j) continue;
+    		        if (dist[i][j] !== Infinity) {
+    		            pathSum += dist[i][j];
+    		            efficiencySum += (1 / dist[i][j]);
+    		            reachablePairs++;
+    		        }
+    		    }
+    		}
+
+    		const avgPath = reachablePairs > 0 ? (pathSum / reachablePairs).toFixed(2) : "N/A";
+    		const globalEfficiency = (efficiencySum / (n * (n - 1))).toFixed(4);
+
+    		// Update UI
+    		document.getElementById('avg-deg').innerText = avgDegree;
+    		document.getElementById('avg-path').innerText = avgPath;
+    		document.getElementById('efficiency').innerText = globalEfficiency;
+			// END: Code to calculate efficiency
+
+            // 3. Render
+            if (cy) cy.destroy();
+            cy = cytoscape({
+                container: document.getElementById('cy'),
+                elements: elements,
+                style: [
+                    {
+                        selector: 'node',
+                        style: {
+                            'background-color': '#004444',
+                            'label': 'data(label)',
+                            'color': '#fff',
+                            'font-size': '28px',
+                            'text-valign': 'center',
+                            'text-halign': 'center',
+                            'width': '50px', 'height': '50px'
+                        }
+                    },
+                    {
+                        selector: 'edge',
+                        style: {
+                            'width': 'mapData(weight, 1, 10, 1, 8)', 
+                            'line-color': '#39CCCC',
+                            'opacity': 0.6,
+                            'curve-style': 'bezier'
+                        }
+                    }
+                ],
+                layout: {
+                    name: 'cose',
+                    animate: true,
+                    nodeRepulsion: 1000000,
+                    idealEdgeLength: 120
+                }
+            });
+            
+            document.getElementById('status').innerText = `Displaying ${selectedType} paths (length at most ${p}).`;
+        }
+
+        window.onload = updateGraph;
+    </script>
+</body>
+</html>
